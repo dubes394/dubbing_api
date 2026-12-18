@@ -1,8 +1,7 @@
 import uuid
 from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel
-
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 app = FastAPI(title="Dubbing Job API")
 
 # Fake database: lives in memory, resets on every restart (fixed on Day 11)
@@ -12,11 +11,15 @@ Language = Literal['en', 'fr', 'es', 'hi']
 SUPPORTED_VIDEO_TYPES = ('.mp4', '.mov', '.mkv')
 
 class JobCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+     
+     
     video_url: HttpUrl
     source_lang: Language
     target_lang: Language
     duration_seconds: Annotated[float, Field(..., gt=0, lt=3600, description ="Video length in seconds, max 1 hour ")]
     priority: Annotated[int, Field(ge=1, le=5)] = 3
+    
     @field_validator("video_url")
     @classmethod
     def must_be_video_file(cls, value):
@@ -35,24 +38,11 @@ async def health():
     return {"status": "ok"}
 
 
-@app.post("/jobs", status_code=201)
-async def create_job(job: JobCreate):
-    job_id = f"job_{uuid.uuid4().hex[:8]}"
-    jobs[job_id] = {
-        "job_id": job_id,
-        "video_url": job.video_url,
-        "target_lang": job.target_lang,
-        "status": "queued",
-    }
-    return jobs[job_id]
-
 
 @app.get("/jobs")
 async def list_jobs(
     status: str | None = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    
-):
+    limit: Annotated[int, Query(ge=1, le=100)] = 20):
     results = list(jobs.values())
     if status is not None:
         results = [job for job in results if job["status"] == status]
@@ -72,5 +62,5 @@ async def create_job(job: JobCreate):
         "job_id": job_id,
         **job.model_dump(mode="json"),
         "status": "queued",
-    }
+        }
     return jobs[job_id]
