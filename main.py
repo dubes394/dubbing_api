@@ -1,22 +1,34 @@
 import uuid
 from typing import Annotated, Literal
-
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
 app = FastAPI(title="Dubbing Job API")
 
 # Fake database: lives in memory, resets on every restart (fixed on Day 11)
-jobs = {
-    "job_1": {"job_id": "job_1", "video_url": "https://example.com/a.mp4", "target_lang": "fr", "status": "queued"},
-    "job_2": {"job_id": "job_2", "video_url": "https://example.com/b.mp4", "target_lang": "hi", "status": "done"},
-}
+jobs = {}
 
+Language = Literal['en', 'fr', 'es', 'hi']
+SUPPORTED_VIDEO_TYPES = ('.mp4', '.mov', '.mkv')
 
 class JobCreate(BaseModel):
-    video_url: str
-    target_lang: Literal["en", "fr", "es", "hi"]
+    video_url: HttpUrl
+    source_lang: Language
+    target_lang: Language
+    duration_seconds: Annotated[float, Field(..., gt=0, lt=3600, description ="Video length in seconds, max 1 hour ")]
+    priority: Annotated[int, Field(ge=1, le=5)] = 3
+    @field_validator("video_url")
+    @classmethod
+    def must_be_video_file(cls, value):
+        if not str(value).lower().endswith(SUPPORTED_VIDEO_TYPES):
+            raise ValueError(f"video must be one of {SUPPORTED_VIDEO_TYPES}")
+        return value
 
+    @model_validator(mode="after")
+    def languages_must_differ(self):
+        if self.source_lang == self.target_lang:
+            raise ValueError("source_lang and target_lang must be different")
+        return self
 
 @app.get("/health")
 async def health():
@@ -51,4 +63,14 @@ async def list_jobs(
 async def get_job(job_id: str):
     if job_id not in jobs:
         raise HTTPException(status_code=404, detail="Job not found")
+    return jobs[job_id]
+
+@app.post("/jobs", status_code=201)
+async def create_job(job: JobCreate):
+    job_id = f"job_{uuid.uuid4().hex[:8]}"
+    jobs[job_id] = {
+        "job_id": job_id,
+        **job.model_dump(mode="json"),
+        "status": "queued",
+    }
     return jobs[job_id]
